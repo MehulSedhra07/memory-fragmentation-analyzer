@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MemFrag — Memory Fragmentation Analyzer</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <rect x="1" y="1" width="6" height="6" rx="1.5" fill="#4ade80"/>
+      <rect x="9" y="1" width="8" height="6" rx="1.5" fill="#818cf8" opacity="0.7"/>
+      <rect x="1" y="9" width="4" height="8" rx="1.5" fill="#f59e0b" opacity="0.8"/>
+      <rect x="7" y="9" width="10" height="8" rx="1.5" fill="#4ade80" opacity="0.4"/>
+    </svg>
+    MemFrag
+    <span class="logo-badge">v1.0</span>
+  </div>
+  <div class="header-right">
+    <div class="status-dot"></div>
+    <span class="status-label">Simulator active</span>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="hero-eyebrow">// dynamic memory analysis</div>
+  <h1 class="hero-title">Memory <span>Fragmentation</span><br>Analyzer</h1>
+  <p class="hero-sub">Visualize internal &amp; external fragmentation caused by dynamic allocation. Compare allocation strategies and track memory utilization efficiency in real time.</p>
+</div>
+
+<div class="main">
+
+  <!-- LEFT: main panel -->
+  <div style="display:flex;flex-direction:column;gap:0;border-radius:12px;overflow:hidden;border:1px solid var(--border);background:var(--surface);">
+
+    <!-- strategy tabs -->
+    <div class="strategy-tabs">
+      <button class="stab active" id="tab-ff" onclick="setStrategy('first-fit',this)">First fit</button>
+      <button class="stab" id="tab-bf" onclick="setStrategy('best-fit',this)">Best fit</button>
+      <button class="stab" id="tab-wf" onclick="setStrategy('worst-fit',this)">Worst fit</button>
+    </div>
+
+    <!-- metrics row -->
+    <div class="metrics-row" id="metrics-row">
+      <div class="metric-cell"><div class="metric-cell-label">Ext. frag</div><div class="metric-cell-val neutral" id="m-ext">0%</div></div>
+      <div class="metric-cell"><div class="metric-cell-label">Int. frag</div><div class="metric-cell-val neutral" id="m-int">0%</div></div>
+      <div class="metric-cell"><div class="metric-cell-label">Utilization</div><div class="metric-cell-val neutral" id="m-util">0%</div></div>
+      <div class="metric-cell"><div class="metric-cell-label">Free space</div><div class="metric-cell-val info" id="m-free">64u</div></div>
+      <div class="metric-cell"><div class="metric-cell-label">Free blocks</div><div class="metric-cell-val neutral" id="m-fblocks">1</div></div>
+      <div class="metric-cell"><div class="metric-cell-label">Live allocs</div><div class="metric-cell-val neutral" id="m-live">0</div></div>
+    </div>
+
+    <!-- memory grid -->
+    <div class="mem-section">
+      <div class="mem-section-label">
+        <span>Memory layout — 64 unit address space</span>
+        <span id="addr-label" style="color:var(--accent4);font-size:10px;"></span>
+      </div>
+      <div class="mem-grid" id="mem-grid"></div>
+    </div>
+
+    <!-- legend -->
+    <div class="legend">
+      <div class="leg"><div class="leg-sq" style="background:#4ade80;"></div>Allocated (payload)</div>
+      <div class="leg"><div class="leg-sq" style="background:#f59e0b;"></div>Internal fragmentation</div>
+      <div class="leg"><div class="leg-sq" style="background:#818cf8;"></div>Block header overhead</div>
+      <div class="leg"><div class="leg-sq" style="background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);"></div>Free space</div>
+    </div>
+
+    <!-- charts -->
+    <div class="charts-row">
+      <div class="chart-cell">
+        <div class="chart-cell-label">
+          <div class="chart-dot" style="background:#f87171;"></div>Ext. frag
+          <div class="chart-dot" style="background:#f59e0b;margin-left:6px;"></div>Int. frag
+        </div>
+        <div class="chart-wrap"><canvas id="chart-frag" role="img" aria-label="Line chart: internal and external fragmentation over time">Fragmentation over time.</canvas></div>
+      </div>
+      <div class="chart-cell">
+        <div class="chart-cell-label">
+          <div class="chart-dot" style="background:#4ade80;"></div>Utilization efficiency
+        </div>
+        <div class="chart-wrap"><canvas id="chart-util" role="img" aria-label="Line chart: memory utilization over time">Utilization over time.</canvas></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT: sidebar -->
+  <div class="sidebar">
+
+    <!-- controls -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">// controls</span>
+      </div>
+      <div class="panel-body">
+
+        <div class="ctrl-group">
+          <div class="ctrl-label">
+            Allocation size
+            <span class="ctrl-val" id="sz-out">4 units</span>
+          </div>
+          <input type="range" id="sz-slider" min="1" max="10" value="4" step="1">
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-label">
+            Burst count
+            <span class="ctrl-val" id="burst-out">20 ops</span>
+          </div>
+          <input type="range" id="burst-slider" min="5" max="60" value="20" step="5">
+        </div>
+
+        <div class="btn-row">
+          <button class="btn primary" onclick="doAlloc()">
+            <span class="btn-icon">+</span> Allocate block
+          </button>
+          <button class="btn secondary" onclick="doFree()">
+            <span class="btn-icon">~</span> Free random
+          </button>
+          <button class="btn" onclick="doBurst()">
+            <span class="btn-icon">⚡</span> Run burst simulation
+          </button>
+          <button class="btn" onclick="doCompact()">
+            <span class="btn-icon">▣</span> Compact memory
+          </button>
+          <button class="btn danger-btn" onclick="doReset()">
+            <span class="btn-icon">↺</span> Reset simulator
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- strategy info -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">// strategy info</span>
+      </div>
+      <div class="panel-body" style="padding:14px 16px;">
+        <div id="strat-info" style="font-size:13px;color:var(--muted);line-height:1.7;"></div>
+      </div>
+    </div>
+
+    <!-- allocation log -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">// allocation log</span>
+        <button onclick="clearLog()" style="font-family:var(--mono);font-size:10px;background:transparent;border:none;color:var(--muted);cursor:pointer;letter-spacing:0.05em;">CLEAR</button>
+      </div>
+      <div class="panel-body" style="padding:10px;">
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<footer>
+  <div class="footer-left">MemFrag — Dynamic Memory Fragmentation Analyzer</div>
+  <div class="footer-right">
+    <div class="footer-stat">Address space: <span>64 units</span></div>
+    <div class="footer-stat">Header overhead: <span>1 unit/block</span></div>
+    <div class="footer-stat">Strategy: <span id="footer-strat">First fit</span></div>
+  </div>
+</footer>
+
+<div id="tooltip"></div>
+
+<script src="script.js"></script>
+</body>
+</html>
+
